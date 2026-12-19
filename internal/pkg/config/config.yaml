@@ -1,0 +1,43 @@
+http:
+  port: 8080
+  mode: release # debug, test, release
+
+openapi:
+  # Absolute public base URL advertised at /docs/openapi.yaml. Empty keeps the
+  # spec's relative URL, which adapts to whatever proxy prefix serves it.
+  server_url: ""
+
+elasticsearch:
+  addresses:
+    - http://localhost:9200
+  # Indices are named {index_prefix}-{kind}-{version slug}.
+  index_prefix: emobase-annotation
+  bulk_batch_size: 1000
+
+keycloak:
+  url: http://localhost:3000
+  realm: master
+  issuer: "" # defaults to {url}/realms/{realm} if empty
+  required_role: "" # empty: any valid token
+  dev_bypass_auth: false
+
+genomics:
+  # Public API root of the genomics service. It tells this service which data
+  # versions exist and which one is the default.
+  url: http://localhost:8081
+  default_version_override: ""
+  cache_ttl: 30s
+  timeout: 10s
+
+data:
+  dir: ./data
+  image_dir: /images
+  community_subdir: community-data
+  max_upload_bytes: 33554432
+
+go_annotation:
+  target_species: tribolium_castaneum
+  target_taxon: "7070"
+  species:
+    - name: drosophila_melanogaster
+      gaf: ./data/gaf/2024-01-31__fb.gaf.gz

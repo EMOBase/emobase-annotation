@@ -1,0 +1,353 @@
+openapi: 3.0.3
+info:
+  title: EMOBase Annotation API
+  version: 1.0.0
+  description: |
+    Phenotypes, lethality, GO annotations, images and publications of the
+    EMOBase species sites, in one service. It replaces ibb-phenotypeservice,
+    ibb-goannotationservice, ibb-imageservice and ibb-publicationservice and
+    keeps their routes.
+
+    Every route works on one **data version** (a genomics service Version, not
+    an assembly). Pass `?version=<name>`; without it the genomics service's
+    default version is used. An unknown version is a 400; if the genomics
+    service cannot be reached the answer is 503.
+servers:
+  - url: /
+tags:
+  - name: Phenotypes
+  - name: Lethality
+  - name: GO annotations
+  - name: Images
+  - name: Publications
+components:
+  parameters:
+    version:
+      name: version
+      in: query
+      required: false
+      description: Name of the data version. Defaults to the genomics default version.
+      schema: {type: string, example: v0.0.1}
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  schemas:
+    Error:
+      type: object
+      properties: {error: {type: string}, requestId: {type: string}}
+    ImageMetadata:
+      type: object
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [PENDING, APPROVED]}
+    OntologyTerm:
+      type: object
+      properties:
+        termId: {type: string, example: TrOn_0000168}
+        termName: {type: string, example: head}
+    Phenotype:
+      type: object
+      properties:
+        id: {type: string}
+        dsRNA:
+          type: object
+          properties:
+            name: {type: string, example: iB_03553}
+            sequence: {type: string}
+        concentration: {type: number, example: 0.5, description: ng/ul}
+        injectedStage: {type: string, example: L1}
+        injectedStrain: {type: string, example: Ga-2}
+        reference:
+          type: object
+          properties:
+            type: {type: string, enum: [PMID, DOI, LAB]}
+            value: {type: string, example: Gregor Bucher}
+        description: {type: string, example: head size decreased}
+        structures: {type: array, items: {$ref: '#/components/schemas/OntologyTerm'}}
+        process: {type: string}
+        penetrance: {type: number, example: 0.6}
+        numberOfAnimals: {type: integer}
+        imageIds: {type: array, items: {type: string}}
+        images: {type: array, items: {$ref: '#/components/schemas/ImageMetadata'}}
+        dayPostInjection: {type: integer}
+        comment: {type: string}
+        iBeetleTopic: {type: string}
+        iBeetleExperiment: {type: string}
+        createdAt: {type: string, format: date-time}
+    PhenotypeInput:
+      allOf:
+        - $ref: '#/components/schemas/Phenotype'
+      required: [gene, concentration, injectedStage, injectedStrain, reference, description, structures, penetrance]
+      properties:
+        gene: {type: string}
+    Lethality:
+      type: object
+      description: Death percentage; -1 means unknown.
+      properties:
+        dali11: {type: number}
+        dali22: {type: number}
+        dapi11: {type: number}
+    GOTerm:
+      type: object
+      properties: {id: {type: string}, name: {type: string}, aspect: {type: string}}
+    GOAnnotation:
+      type: object
+      properties:
+        id: {type: string}
+        gene: {type: string}
+        status: {type: string, enum: [UNREVIEWED, INTERNAL, OFFICIAL, TO_BE_DELETED]}
+        term: {$ref: '#/components/schemas/GOTerm'}
+        geneProduct: {type: string}
+        evidence: {type: string}
+        reference: {type: string}
+        quotation: {type: string}
+        taxon: {type: string}
+        date: {type: string}
+        lab: {type: string}
+    Publication:
+      type: object
+      required: [doi, gene, authors, title, abstract, reference, year]
+      properties:
+        id: {type: string}
+        doi: {type: string}
+        gene: {type: string}
+        authors:
+          type: array
+          items:
+            type: object
+            properties: {firstName: {type: string}, lastName: {type: string}}
+        pmid: {type: string}
+        title: {type: string}
+        abstract: {type: string}
+        reference: {type: string}
+        journal: {type: string}
+        year: {type: integer}
+  responses:
+    BadRequest: {description: Invalid request or unknown version, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Unauthorized: {description: Missing or invalid bearer token}
+paths:
+  /phenotypes:
+    post:
+      tags: [Phenotypes]
+      summary: Add a community phenotype
+      parameters: [{$ref: '#/components/parameters/version'}]
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                phenotype: {allOf: [{$ref: '#/components/schemas/PhenotypeInput'}], description: JSON part}
+                images: {type: array, items: {type: string, format: binary}}
+              required: [phenotype]
+      responses:
+        '200': {description: The stored phenotype, content: {application/json: {schema: {$ref: '#/components/schemas/Phenotype'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+  /phenotypes/by-gene/{gene}:
+    get:
+      tags: [Phenotypes]
+      summary: Phenotypes of a gene
+      parameters:
+        - {name: gene, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/version'
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Phenotype'}}}}}
+  /phenotypes/{id}:
+    delete:
+      tags: [Phenotypes]
+      summary: Delete a phenotype and its community images
+      security: [{bearer: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/version'
+      responses:
+        '204': {description: Deleted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /phenotype-groups/search:
+    get:
+      tags: [Phenotypes]
+      summary: Search phenotypes
+      description: |
+        Phrases combined with AND, OR, NOT and parentheses, e.g.
+        `(head -smaller OR leg) AND NOT wing closed`. Synonyms are expanded.
+      parameters:
+        - {name: query, in: query, required: true, schema: {type: string}}
+        - {name: penetrance, in: query, schema: {type: number, default: 0.5}}
+        - {name: from, in: query, schema: {type: integer, default: 0}}
+        - {name: size, in: query, schema: {type: integer, default: 20}}
+        - $ref: '#/components/parameters/version'
+      responses:
+        '200':
+          description: Genes with their matching phenotypes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: {type: integer}
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        gene: {type: string}
+                        phenotypes: {type: array, items: {$ref: '#/components/schemas/Phenotype'}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+  /lethality/{ibNumber}:
+    get:
+      tags: [Lethality]
+      summary: Death percentage on day 11 and 22 after injection (larvae) and day 11 (pupae)
+      parameters:
+        - {name: ibNumber, in: path, required: true, schema: {type: string, example: iB_00002}}
+        - $ref: '#/components/parameters/version'
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Lethality'}}}}
+  /go-annotations/unreviewed:
+    post:
+      tags: [GO annotations]
+      summary: Submit an unreviewed GO annotation
+      parameters: [{$ref: '#/components/parameters/version'}]
+      requestBody:
+        content: {application/json: {schema: {$ref: '#/components/schemas/GOAnnotation'}}}
+      responses:
+        '200': {description: Stored, content: {application/json: {schema: {$ref: '#/components/schemas/GOAnnotation'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+  /go-annotations/by-genes/{genes}:
+    get:
+      tags: [GO annotations]
+      summary: GO annotations of comma separated genes, of every species
+      parameters:
+        - {name: genes, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/version'
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/GOAnnotation'}}}}}
+  /go-annotations/for-internal-review:
+    get:
+      tags: [GO annotations]
+      summary: Unreviewed annotations of the target species
+      parameters: [{$ref: '#/components/parameters/version'}]
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/GOAnnotation'}}}}}
+  /go-annotations/for-official-submission:
+    get:
+      tags: [GO annotations]
+      summary: INTERNAL annotations as a GAF 2.1 file
+      parameters: [{$ref: '#/components/parameters/version'}]
+      responses:
+        '200': {description: GAF, content: {text/plain: {schema: {type: string}}}}
+  /go-annotations:
+    put:
+      tags: [GO annotations]
+      summary: Update annotations by id; status TO_BE_DELETED deletes
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/version'}]
+      requestBody:
+        content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/GOAnnotation'}}}}
+      responses:
+        '204': {description: Updated}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /images/{id}:
+    get:
+      tags: [Images]
+      summary: Get an image as JPEG. Anonymous callers only get approved images.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: h, in: query, description: Height of the scaled image, schema: {type: integer, enum: [25, 50, 75, 100, 150, 200, 250, 300]}}
+        - $ref: '#/components/parameters/version'
+      responses:
+        '200': {description: JPEG, content: {image/jpeg: {schema: {type: string, format: binary}}}}
+        '403': {description: Image is not approved}
+        '404': {description: No such image}
+  /images:
+    post:
+      tags: [Images]
+      summary: Upload up to 10 community images (pending until approved)
+      parameters: [{$ref: '#/components/parameters/version'}]
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                images: {type: array, maxItems: 10, items: {type: string, format: binary}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ImageMetadata'}}}}}
+  /image-metadata/get:
+    post:
+      tags: [Images]
+      summary: Metadata of images by id
+      parameters: [{$ref: '#/components/parameters/version'}]
+      requestBody:
+        content: {application/json: {schema: {type: array, maxItems: 10000, items: {type: string}}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ImageMetadata'}}}}}
+  /image-metadata/pending:
+    get:
+      tags: [Images]
+      summary: Community images waiting for approval
+      parameters:
+        - {name: from, in: query, schema: {type: integer, default: 0}}
+        - {name: size, in: query, schema: {type: integer, default: 10}}
+        - $ref: '#/components/parameters/version'
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ImageMetadata'}}}}}
+  /image-metadata/approve:
+    post:
+      tags: [Images]
+      summary: Approve community images
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/version'}]
+      requestBody:
+        content: {application/json: {schema: {type: array, items: {type: string}}}}
+      responses:
+        '204': {description: Approved}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /image-metadata/reject:
+    post:
+      tags: [Images]
+      summary: Delete community images
+      security: [{bearer: []}]
+      parameters: [{$ref: '#/components/parameters/version'}]
+      requestBody:
+        content: {application/json: {schema: {type: array, items: {type: string}}}}
+      responses:
+        '204': {description: Deleted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /publications/by-gene/{gene}:
+    get:
+      tags: [Publications]
+      summary: Publications about a gene
+      parameters:
+        - {name: gene, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/version'
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Publication'}}}}}
+  /publications/{id}:
+    get:
+      tags: [Publications]
+      summary: A publication
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/version'
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Publication'}}}}
+        '404': {description: No such publication}
+    delete:
+      tags: [Publications]
+      summary: Delete a publication
+      security: [{bearer: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/version'
+      responses:
+        '204': {description: Deleted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /publications:
+    post:
+      tags: [Publications]
+      summary: Add a publication. A gene can cite a DOI once.
+      parameters: [{$ref: '#/components/parameters/version'}]
+      requestBody:
+        content: {application/json: {schema: {$ref: '#/components/schemas/Publication'}}}
+      responses:
+        '200': {description: Stored, content: {application/json: {schema: {$ref: '#/components/schemas/Publication'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
