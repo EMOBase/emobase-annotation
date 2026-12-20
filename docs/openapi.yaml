@@ -2,16 +2,6 @@ openapi: 3.0.3
 info:
   title: EMOBase Annotation API
   version: 1.0.0
-  description: |
-    Phenotypes, lethality, GO annotations, images and publications of the
-    EMOBase species sites, in one service. It replaces ibb-phenotypeservice,
-    ibb-goannotationservice, ibb-imageservice and ibb-publicationservice and
-    keeps their routes.
-
-    Every route works on one **data version** (a genomics service Version, not
-    an assembly). Pass `?version=<name>`; without it the genomics service's
-    default version is used. An unknown version is a 400; if the genomics
-    service cannot be reached the answer is 503.
 servers:
   - url: /
 tags:
