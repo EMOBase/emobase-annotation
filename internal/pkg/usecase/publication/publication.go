@@ -48,7 +48,7 @@ func (uc *UseCase) validate(p entity.Publication) error {
 	blank("reference", p.Reference)
 	if p.Year == nil {
 		problems = append(problems, "year must not be null")
-	} else if *p.Year > uc.now().Year() {
+	} else if int(*p.Year) > uc.now().Year() {
 		problems = append(problems, "year must not be in the future")
 	}
 	if len(problems) > 0 {
